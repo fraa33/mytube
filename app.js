@@ -7,7 +7,7 @@
    Se sono vuote, l'app funziona comunque con una selezione demo.
    ===================================================================== */
 const CONFIG = {
-  API_KEY: "",                 // es. "AIzaSy..."
+  API_KEY: "AIzaSyBJqQtQWJr5nDmeh0Ee5NscSABnXBmsAw8",
   CLIENT_ID: "",               // es. "1234-abc.apps.googleusercontent.com"
 };
 
@@ -70,9 +70,9 @@ function thumb(id, quality = "hqdefault") {
 /* ---------- YouTube Data API ---------- */
 const apiEnabled = () => CONFIG.API_KEY.trim().length > 0;
 
-async function apiFetch(path) {
+async function apiFetch(path, parts = "snippet,contentDetails,statistics") {
   const sep = path.includes("?") ? "&" : "?";
-  const url = `https://www.googleapis.com/youtube/v3/${path}${sep}key=${CONFIG.API_KEY}&part=snippet,contentDetails,statistics&maxResults=24`;
+  const url = `https://www.googleapis.com/youtube/v3/${path}${sep}key=${CONFIG.API_KEY}&part=${parts}&maxResults=24`;
   const res = await fetch(url);
   if (!res.ok) throw new Error("API " + res.status);
   return res.json();
@@ -151,7 +151,7 @@ async function loadHome(chip = "Tutto") {
       const path = chip === "Tutto"
         ? `videos?chart=mostPopular&regionCode=IT`
         : `search?type=video&q=${encodeURIComponent(q)}`;
-      const data = await apiFetch(path);
+      const data = await apiFetch(path, path.startsWith("search") ? "snippet" : undefined);
       state.videos = (data.items || []).map(parseApiVideo);
     } catch (e) {
       console.warn("API non disponibile, uso demo:", e);
@@ -213,7 +213,7 @@ async function doSearch(query) {
 
   if (apiEnabled()) {
     try {
-      const data = await apiFetch(`search?type=video&q=${encodeURIComponent(query)}`);
+      const data = await apiFetch(`search?type=video&q=${encodeURIComponent(query)}`, "snippet");
       state.videos = (data.items || []).map(parseApiVideo);
     } catch (e) { console.warn(e); }
   } else {
@@ -320,7 +320,6 @@ function bindEvents() {
     e.preventDefault();
     const q = $("#searchInput").value;
     document.body.classList.remove("searching");
-    location.hash = "#/";
     doSearch(q);
   });
 
