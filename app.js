@@ -138,9 +138,9 @@ async function openVideo(v) {
 
 /* Player con/senza pubblicità (default: senza) */
 const AD_FREE_HOSTS = [
+  "https://invidious.tiekoetter.com",
   "https://invidious.f5.si",
   "https://yt.chocolatemoo53.com",
-  "https://invidious.tiekoetter.com",
 ];
 const YT_OFFICIAL = "https://www.youtube-nocookie.com/embed/";
 
