@@ -137,22 +137,30 @@ async function openVideo(v) {
 }
 
 /* Player con/senza pubblicità (default: senza) */
-const AD_FREE = "https://yewtu.be/embed/";
+const AD_FREE_HOSTS = [
+  "https://invidious.tiekoetter.com",
+  "https://yt.chocolatemoo53.com",
+];
 const YT_OFFICIAL = "https://www.youtube-nocookie.com/embed/";
 
-function isAdFree() { return localStorage.getItem("mytube_adfree") !== "0"; }
+function playerMode() {
+  const m = localStorage.getItem("mytube_player");
+  return (m === "yt" || m === "af1") ? m : "af0";
+}
 
 function setPlayer(id) {
+  const mode = playerMode();
   const toggle = $("#playerToggle");
-  if (isAdFree()) {
-    $("#player").src = `${AD_FREE}${id}?autoplay=1&rel=0`;
-    toggle.textContent = "🚫 No pub ✓";
-    toggle.title = "Player senza pubblicità (clicca per il player ufficiale)";
-  } else {
+  if (mode === "yt") {
     const params = new URLSearchParams({ autoplay: "1", rel: "0", modestbranding: "1", playsinline: "1" });
     $("#player").src = `${YT_OFFICIAL}${id}?${params}`;
     toggle.textContent = "▶ YouTube";
     toggle.title = "Player ufficiale YouTube (clicca per tornare senza pubblicità)";
+  } else {
+    const host = AD_FREE_HOSTS[mode === "af1" ? 1 : 0];
+    $("#player").src = `${host}/embed/${id}?autoplay=1&rel=0`;
+    toggle.textContent = mode === "af1" ? "🚫 No pub 2 ✓" : "🚫 No pub ✓";
+    toggle.title = "Player senza pubblicità (clicca per cambiare)";
   }
 }
 
@@ -350,9 +358,11 @@ function bindEvents() {
   });
 
   $("#playerToggle").addEventListener("click", () => {
-    localStorage.setItem("mytube_adfree", isAdFree() ? "0" : "1");
+    const order = ["af0", "af1", "yt"];
+    const next = order[(order.indexOf(playerMode()) + 1) % order.length];
+    localStorage.setItem("mytube_player", next);
     if (state.current) setPlayer(state.current.id);
-    toast(isAdFree() ? "🚫 Player senza pubblicità" : "▶ Player ufficiale YouTube");
+    toast(next === "yt" ? "▶ Player ufficiale YouTube" : "🚫 Player senza pubblicità");
   });
   $("#likeBtn").addEventListener("click", () => toast("Mi piace! 👍"));
   $("#shareBtn").addEventListener("click", () => {
