@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#0f0f0f" />
+  <meta name="theme-color" content="#111319" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black" />
   <title>MyTube — Il tuo YouTube senza pubblicità</title>
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="style.css?v=11" />
+  <link rel="stylesheet" href="style.css?v=12" />
 </head>
 <body>
 
@@ -19,11 +19,8 @@
         <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M3 6h18v2H3V6zm0 5h18v2H3v-2zm0 5h18v2H3v-2z"/></svg>
       </button>
       <a class="logo" href="#/" aria-label="MyTube">
-        <span class="logo-play">
-          <svg viewBox="0 0 28 20" width="28" height="20"><path fill="red" d="M27 3c-.3-1.2-1.3-2.2-2.5-2.5C22.3 0 14 0 14 0S5.7 0 3.5.5C2.3.8 1.3 1.8 1 3 .5 5.2.5 10 .5 10s0 4.8.5 7c.3 1.2 1.3 2.2 2.5 2.5 2.2.5 10.5.5 10.5.5s8.3 0 10.5-.5c1.2-.3 2.2-1.3 2.5-2.5.5-2.2.5-7 .5-7s0-4.8-.5-7z"/><path fill="#fff" d="M11 14.5l7-4.5-7-4.5v9z"/></svg>
-        </span>
+        <span class="logo-play" aria-hidden="true"></span>
         <span class="logo-text">MyTube</span>
-        <span class="logo-badge">no ads</span>
       </a>
     </div>
 
@@ -41,7 +38,8 @@
         <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-4 0-8 2-8 5v3h16v-3c0-3-4-5-8-5z"/></svg>
         <span id="loginBtnText">Accedi</span>
       </button>
-      <img id="userAvatar" class="user-avatar" alt="" hidden />
+      <div id="googleSignIn" hidden></div>
+      <span id="userAvatar" class="user-avatar" role="img" hidden></span>
     </div>
   </header>
 
@@ -53,7 +51,7 @@
     </a>
     <a class="side-link" href="#trending" data-view="trending">
       <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M13.5.7c.6 4.5-1 7-3 9.3-1.7 2-3.5 4-3.5 7a7 7 0 0 0 14 0c0-1.3-.4-2.6-1-3.6-.4 1-1.2 1.9-2.3 2.3.8-3.9-1.4-7.7-4.2-9.7.6 2.9-.6 5-2 6.4V12c0-3.7 2.3-7.2 2-11.3zM12 22a5 5 0 0 1-5-5c0-1.5.7-2.7 1.6-3.8.7 1.3 1.9 2.2 3.4 2.3-.5-1.6 0-3.2.9-4.4 1.3 1.3 2.1 3 2.1 4.9a3 3 0 0 1-3 6z" transform="scale(.85) translate(2,2)"/></svg>
-      tendenze
+      Tendenze
     </a>
     <a class="side-link" href="#subscriptions" data-view="subscriptions">
       <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M4 6h16v2H4V6zm2-4h12v2H6V2zm-3 8h18v12H3V10zm6 2v8l7-4-7-4z"/></svg>
@@ -76,10 +74,17 @@
     <!-- Vista: home / ricerca / tendenze -->
     <section id="viewList">
       <h2 class="section-title" id="channelHeader" hidden></h2>
-      <div id="recSection" hidden>
-        <h2 class="section-title">🎯 I tuoi raccomandati</h2>
+      <section id="recSection" class="rec-section" aria-labelledby="recTitle" hidden>
+        <div class="rec-head">
+          <div>
+            <h1 id="recTitle">Consigliati per te</h1>
+            <p id="recSource" role="status">Video popolari</p>
+          </div>
+          <button type="button" class="rec-connect" id="recConnect" hidden>Collega YouTube</button>
+        </div>
         <div class="rec-row" id="recRow"></div>
-      </div>
+      </section>
+      <h2 id="exploreTitle" class="section-title explore-title" hidden>Esplora</h2>
       <div class="chips" id="chips"></div>
       <div class="grid" id="videoGrid"></div>
       <div class="loading" id="loading" hidden>Caricamento…</div>
@@ -160,6 +165,6 @@
     </a>
   </nav>
 
-  <script src="app.js?v=11"></script>
+  <script src="app.js?v=12"></script>
 </body>
 </html>

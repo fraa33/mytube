@@ -33,19 +33,22 @@ const DEMO_VIDEOS = [
   { id: "ZZ5LpwO-An4", title: "Afrojack, Sparksee — Tenfold", channel: "Afrojack", views: "300 mln", when: "12 anni fa", duration: "5:39" },
 ];
 
-const DEMO_CHANNEL_EMOJI = ["🎵", "🎬", "🎮", "📺", "🎧", "🎤", "🏆", "🚀"];
-
 const CHIPS = ["Tutto", "Musica", "Live", "Gaming", "News", "Sport", "Film", "Podcast", "Cucina", "Viaggi", "Tecnologia"];
 
 /* ---------- Stato ---------- */
 const state = {
   videos: DEMO_VIDEOS,
+  popularVideos: DEMO_VIDEOS,
+  recommendations: [],
+  view: null,
   currentChip: "Tutto",
   user: null,
   history: JSON.parse(localStorage.getItem("mytube_history") || "[]"),
-  accessToken: sessionStorage.getItem("mytube_token") || null,
+  accessToken: null,
   channels: null,
 };
+let homeRequest = 0;
+let tokenClient;
 
 // Iscrizioni in cache (valide 24h) per mostrarle subito anche senza login
 try {
@@ -66,7 +69,8 @@ function el(tag, cls, html) {
 
 function toast(msg) {
   $$(".toast").forEach(t => t.remove());
-  const t = el("div", "toast", msg);
+  const t = el("div", "toast");
+  t.textContent = msg;
   document.body.appendChild(t);
   setTimeout(() => t.remove(), 2500);
 }
@@ -87,21 +91,19 @@ async function apiFetch(path, parts = "snippet,contentDetails,statistics", max =
 }
 
 /* ---------- Rendering griglia ---------- */
-function videoCard(v, compact = false) {
-  const card = el("div", "card");
+function videoCard(v, eager = false) {
+  const card = el("button", "card");
+  card.type = "button";
   card.innerHTML = `
-    <div class="card-thumb">
-      <img src="${thumb(v.id)}" alt="" loading="lazy" />
+    <span class="card-thumb">
+      <img src="${thumb(v.id)}" alt="" loading="${eager ? "eager" : "lazy"}" />
       ${v.duration ? `<span class="card-duration">${v.duration}</span>` : ""}
-    </div>
-    <div class="card-info">
-      <div class="card-avatar">${DEMO_CHANNEL_EMOJI[v.id.charCodeAt(0) % DEMO_CHANNEL_EMOJI.length]}</div>
-      <div>
-        <div class="card-title">${esc(v.title)}</div>
-        <div class="card-channel">${esc(v.channel || "")}</div>
-        <div class="card-meta">${[esc(v.views), esc(v.when)].filter(Boolean).join(" • ")}</div>
-      </div>
-    </div>`;
+    </span>
+    <span class="card-info">
+      <span class="card-title">${esc(v.title)}</span>
+      <span class="card-channel">${esc(v.channel || "")}</span>
+      <span class="card-meta">${[esc(v.views), esc(v.when)].filter(Boolean).join(" • ")}</span>
+    </span>`;
   card.addEventListener("click", () => openVideo(v));
   return card;
 }
@@ -109,18 +111,23 @@ function videoCard(v, compact = false) {
 function renderGrid(list) {
   const grid = $("#videoGrid");
   grid.innerHTML = "";
-  $("#emptyMsg").hidden = list.length > 0;
+  const empty = $("#emptyMsg");
+  empty.hidden = list.length > 0;
+  empty.textContent = "Nessun video trovato.";
   list.forEach(v => grid.appendChild(videoCard(v)));
 }
 
 /* ---------- Viste ---------- */
 function showList(view) {
+  state.view = view;
   $("#viewList").hidden = false;
   $("#viewWatch").hidden = true;
   $("#player").src = "";
+  $("#loading").hidden = true;
   document.body.classList.remove("searching");
   $("#channelHeader").hidden = view !== "channel";
   $("#recSection").hidden = view !== "home";
+  $("#exploreTitle").hidden = view !== "home";
   $("#chips").hidden = (view === "channel" || view === "subscriptions");
   $("#videoGrid").style.gridTemplateColumns = "";
   $$(".side-link, .bnav-item").forEach(a =>
@@ -128,6 +135,7 @@ function showList(view) {
 }
 
 async function openVideo(v) {
+  state.view = "watch";
   // Cronologia con oggetto completo (serve per la tab "Guardati")
   const entry = { id: v.id, title: v.title, channel: v.channel, when: v.when };
   state.history = [entry, ...state.history.filter(h => (h.id || h) !== v.id)].slice(0, 30);
@@ -313,29 +321,37 @@ function setPlayer(id) {
 }
 
 async function loadHome(chip = "Tutto") {
+  const request = ++homeRequest;
   state.currentChip = chip;
   renderChips();
   showList("home");
+  renderRecRow();
   $("#loading").hidden = false;
 
+  let list = chip === "Tutto" ? state.popularVideos : DEMO_VIDEOS;
   if (apiEnabled()) {
     try {
-      const q = chip === "Tutto" ? "most popular music" : chip;
       const path = chip === "Tutto"
         ? `videos?chart=mostPopular&regionCode=IT`
-        : `search?type=video&q=${encodeURIComponent(q)}`;
+        : `search?type=video&q=${encodeURIComponent(chip)}`;
       const data = await apiFetch(path, path.startsWith("search") ? "snippet" : undefined);
-      state.videos = (data.items || []).map(parseApiVideo);
+      const videos = (data.items || []).map(parseApiVideo);
+      if (chip !== "Tutto" || videos.length) list = videos;
     } catch (e) {
       console.warn("API non disponibile, uso demo:", e);
     }
   }
 
-  let list = state.videos;
-  if (chip === "Musica") list = list.filter(v => /music|song|ft\.|—|video|official/i.test(v.title)) || list;
-  renderGrid(list);
+  if (request !== homeRequest || state.view !== "home") return;
+  if (chip === "Musica") list = list.filter(v => /music|song|ft\.|—|video|official/i.test(v.title));
+  state.videos = list;
+  if (chip === "Tutto") {
+    state.popularVideos = list;
+    renderRecRow();
+  } else {
+    renderGrid(list);
+  }
   $("#loading").hidden = true;
-  renderRecRow();
 }
 
 function parseApiVideo(item) {
@@ -383,6 +399,8 @@ function renderChips() {
   box.innerHTML = "";
   CHIPS.forEach(c => {
     const chip = el("button", "chip" + (c === state.currentChip ? " active" : ""), c);
+    chip.type = "button";
+    chip.setAttribute("aria-pressed", String(c === state.currentChip));
     chip.addEventListener("click", () => loadHome(c));
     box.appendChild(chip);
   });
@@ -419,37 +437,58 @@ function initGoogle() {
       callback: onGoogleSignIn,
       auto_select: false,
     });
-    window.google.accounts.id.renderButton($("#loginBtn"), { theme: "filled_blue", size: "medium" });
-    // Token client per leggere le ISCRIZIONI (scope youtube.readonly)
-    window.tokenClient = window.google.accounts.oauth2.initTokenClient({
-      client_id: CONFIG.CLIENT_ID,
-      scope: "https://www.googleapis.com/auth/youtube.readonly",
-      callback: (resp) => {
-        if (resp.access_token) {
-          state.accessToken = resp.access_token;
-          sessionStorage.setItem("mytube_token", resp.access_token);
-          loadSubscriptions();
-        }
-      },
+    window.google.accounts.id.renderButton($("#googleSignIn"), {
+      theme: "filled_black", size: "medium", shape: "pill", text: "signin", locale: "it",
     });
+    $("#loginBtn").hidden = true;
+    $("#googleSignIn").hidden = Boolean(state.user);
   };
   document.head.appendChild(s);
 }
 
 function onGoogleSignIn(response) {
+  let payload;
   try {
-    const payload = JSON.parse(atob(response.credential.split(".")[1]));
-    state.user = { name: payload.name, picture: payload.picture };
-  } catch { state.user = { name: "Tu", picture: "" }; }
+    const encoded = response.credential.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const bytes = Uint8Array.from(atob(encoded), char => char.charCodeAt(0));
+    payload = JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    toast("Accesso Google non riuscito. Riprova.");
+    return;
+  }
+  const accountId = payload.sub;
+  if (!accountId) return;
+  if (state.user?.id !== accountId) {
+    state.channels = null;
+    state.recommendations = [];
+  }
+  state.user = { id: accountId, name: payload.name || "Tu", picture: payload.picture };
+  state.accessToken = sessionStorage.getItem("mytube_token_user") === accountId
+    ? sessionStorage.getItem("mytube_token") : null;
+  tokenClient = window.google.accounts.oauth2.initTokenClient({
+    client_id: CONFIG.CLIENT_ID,
+    scope: "https://www.googleapis.com/auth/youtube.readonly",
+    login_hint: accountId,
+    callback: (response) => {
+      if (!response.access_token || state.user?.id !== accountId) return;
+      state.accessToken = response.access_token;
+      sessionStorage.setItem("mytube_token", state.accessToken);
+      sessionStorage.setItem("mytube_token_user", accountId);
+      renderRecRow();
+      loadSubscriptions();
+    },
+  });
   updateUserUI();
   toast(`Ciao ${state.user.name}! 👋`);
 
-  // Iscrizioni reali dal canale YouTube
-  if (state.channels) { renderSideChannels(); renderRecRow(); }
-  if (window.tokenClient) {
-    if (state.accessToken) loadSubscriptions();
-    else window.tokenClient.requestToken(); // chiede il consenso (una sola volta)
-  }
+  if (state.view !== "home") location.hash = "#/";
+  renderRecRow();
+  if (state.accessToken) loadSubscriptions();
+  else requestYouTubeAccess();
+}
+
+function requestYouTubeAccess() {
+  tokenClient?.requestAccessToken();
 }
 
 function fakeLogin() {
@@ -459,39 +498,39 @@ function fakeLogin() {
 }
 
 function updateUserUI() {
-  const loginBtn = $("#loginBtn");
-  if (CONFIG.CLIENT_ID) { loginBtn.style.display = "none"; }
-  if (state.user) {
-    loginBtn.hidden = true;
-    const av = $("#userAvatar");
-    av.hidden = false;
-    if (state.user.picture) av.src = state.user.picture;
-    else { av.src = ""; av.alt = state.user.name; av.style.cssText = "background:#7abaff;color:#0f0f0f;display:grid;place-items:center;font-weight:700;"; av.textContent = state.user.name[0]; }
-
-    // Iscrizioni nella sidebar: vere se disponibili, demo come riserva
-    const box = $("#sideChannels");
-    if (state.channels?.length) {
-      renderSideChannels();
-    } else {
-      box.innerHTML = "";
-      ["Lofi Girl", "Queen Official", "Ed Sheeran", "Luis Fonsi"].forEach(c => {
-        const a = el("a", "side-channel", `<img src="${thumb(DEMO_VIDEOS.find(v=>v.channel===c)?.id || "dQw4w9WgXcQ")}" alt="" /><span>${c}</span>`);
-        a.href = "#/";
-        box.appendChild(a);
-      });
-    }
+  $("#loginBtn").hidden = true;
+  $("#googleSignIn").hidden = true;
+  const avatar = $("#userAvatar");
+  avatar.hidden = false;
+  avatar.setAttribute("aria-label", state.user.name);
+  avatar.title = state.user.name;
+  avatar.textContent = state.user.name[0];
+  if (state.user.picture) {
+    const img = el("img");
+    img.src = state.user.picture;
+    img.alt = "";
+    avatar.replaceChildren(img);
   }
+  renderSideChannels();
 }
 
 /* ---------- Iscrizioni reali (dal canale YouTube dell'utente) ---------- */
 async function loadSubscriptions() {
-  if (!state.accessToken) return;
+  const token = state.accessToken;
+  if (!token) return;
+  const headers = { Authorization: "Bearer " + token };
   try {
     const r = await fetch("https://www.googleapis.com/youtube/v3/subscriptions?part=snippet&mine=true&maxResults=50",
-      { headers: { Authorization: "Bearer " + state.accessToken } });
+      { headers });
+    if (token !== state.accessToken) return;
     if (r.status === 401) {
       state.accessToken = null;
+      state.channels = null;
+      state.recommendations = [];
       sessionStorage.removeItem("mytube_token");
+      sessionStorage.removeItem("mytube_token_user");
+      renderSideChannels();
+      renderRecRow();
       return;
     }
     if (!r.ok) throw new Error("subs " + r.status);
@@ -499,26 +538,16 @@ async function loadSubscriptions() {
     const subs = (data.items || []).map(i => ({
       id: i.snippet.resourceId.channelId,
       title: i.snippet.title,
+      thumb: i.snippet.thumbnails?.default?.url,
     }));
-
-    // Avatar dei canali
-    let thumbs = {};
-    if (subs.length) {
-      const ids = subs.map(s => s.id).join(",");
-      const r2 = await fetch(`https://www.googleapis.com/youtube/v3/channels?part=snippet&id=${ids}&key=${CONFIG.API_KEY}`);
-      if (r2.ok) {
-        const d2 = await r2.json();
-        (d2.items || []).forEach(c => { thumbs[c.id] = c.snippet.thumbnails?.default?.url; });
-      }
-    }
-    state.channels = subs.map(s => ({ ...s, thumb: thumbs[s.id] }));
+    if (token !== state.accessToken) return;
+    state.channels = subs;
     localStorage.setItem("mytube_channels", JSON.stringify({ ts: Date.now(), channels: state.channels }));
-    localStorage.removeItem("mytube_rec"); // ricachea i raccomandati
 
     renderSideChannels();
-    renderRecRow();
     if (location.hash === "#subscriptions") renderSubscriptionsView();
     if (state.channels.length) toast(`📺 ${state.channels.length} canali iscritti caricati!`);
+    await loadRecommendations(subs, token);
   } catch (e) {
     console.warn("iscrizioni:", e);
   }
@@ -526,11 +555,19 @@ async function loadSubscriptions() {
 
 function renderSideChannels() {
   const box = $("#sideChannels");
-  if (!state.channels?.length) return;
   box.innerHTML = "";
+  if (!state.channels?.length) {
+    const message = state.channels ? "Non hai ancora iscrizioni"
+      : state.user ? "Collega YouTube per vedere i tuoi canali"
+      : "Accedi per vedere i tuoi canali";
+    const note = el("p", "side-empty");
+    note.textContent = message;
+    box.appendChild(note);
+    return;
+  }
   state.channels.slice(0, 25).forEach(ch => {
     const a = el("a", "side-channel",
-      `${ch.thumb ? `<img src="${ch.thumb}" alt="" />` : `<span style="font-size:20px">📺</span>`}<span>${ch.title}</span>`);
+      `${ch.thumb ? `<img src="${ch.thumb}" alt="" />` : `<span style="font-size:20px">📺</span>`}<span>${esc(ch.title)}</span>`);
     a.href = "#/channel/" + ch.id;
     box.appendChild(a);
   });
@@ -539,7 +576,7 @@ function renderSideChannels() {
 function channelCard(ch) {
   const c = el("div", "channel-card",
     `${ch.thumb ? `<img src="${ch.thumb}" alt="" />` : `<div class="avatar-fallback">📺</div>`}
-     <div class="name">${ch.title}</div>`);
+     <div class="name">${esc(ch.title)}</div>`);
   c.addEventListener("click", () => { location.hash = "#/channel/" + ch.id; });
   return c;
 }
@@ -554,9 +591,10 @@ function renderSubscriptionsView() {
     state.channels.forEach(ch => grid.appendChild(channelCard(ch)));
   } else {
     $("#emptyMsg").hidden = false;
-    $("#emptyMsg").textContent = state.user
-      ? "Caricamento iscritti… (se vedi questo, riprova ad accedere)"
-      : "Accedi con Google per vedere i tuoi canali iscritti 📺";
+    $("#emptyMsg").textContent = state.channels ? "Non hai ancora iscrizioni."
+      : state.accessToken ? "Caricamento iscritti…"
+      : state.user ? "Collega YouTube dalla home per vedere i tuoi canali."
+      : "Accedi con Google per vedere i tuoi canali iscritti.";
     grid.style.gridTemplateColumns = "";
   }
 }
@@ -576,41 +614,54 @@ async function showChannel(chId) {
   $("#loading").hidden = true;
 }
 
-/* ---------- Raccomandati in home (video dai tuoi canali) ---------- */
-async function renderRecRow() {
-  const sec = $("#recSection"), row = $("#recRow");
-  if (!state.channels?.length) { sec.hidden = true; return; }
-
-  const cachedRec = JSON.parse(localStorage.getItem("mytube_rec") || "null");
-  if (cachedRec && Date.now() - cachedRec.ts < 3600000) {
-    fillRecRow(cachedRec.items);
-    sec.hidden = false;
-    return;
-  }
-
-  sec.hidden = false;
-  row.innerHTML = '<div class="loading">Carico i video dai tuoi canali…</div>';
-  const items = [];
-  try {
-    for (const ch of state.channels.slice(0, 6)) {
-      const data = await apiFetch(`search?type=video&channelId=${ch.id}&order=date`, "snippet", 3);
-      (data.items || []).forEach(i => items.push({
-        id: i.id.videoId,
-        title: i.snippet.title,
-        channel: i.snippet.channelTitle,
-        when: timeAgo(i.snippet.publishedAt),
+/* ---------- Consigliati in home ---------- */
+async function loadRecommendations(subscriptions, token) {
+  if (!subscriptions.length) return;
+  const channelIds = subscriptions.slice(0, 6).map(channel => channel.id).join(",");
+  const headers = { Authorization: "Bearer " + token };
+  const response = await fetch(`https://www.googleapis.com/youtube/v3/channels?part=contentDetails&id=${channelIds}`, { headers });
+  if (!response.ok || token !== state.accessToken) return;
+  const data = await response.json();
+  const playlists = (data.items || []).map(channel => channel.contentDetails?.relatedPlaylists?.uploads).filter(Boolean);
+  const results = await Promise.allSettled(playlists.map(async playlistId => {
+    const url = `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet,contentDetails,status&maxResults=3&playlistId=${encodeURIComponent(playlistId)}`;
+    const response = await fetch(url, { headers });
+    if (!response.ok) return [];
+    const data = await response.json();
+    return (data.items || [])
+      .filter(item => item.status?.privacyStatus === "public" && item.contentDetails?.videoId)
+      .map(item => ({
+        id: item.contentDetails.videoId,
+        title: item.snippet.title,
+        channel: item.snippet.videoOwnerChannelTitle || item.snippet.channelTitle,
+        channelId: item.snippet.videoOwnerChannelId,
+        publishedAt: item.contentDetails.videoPublishedAt || item.snippet.publishedAt,
       }));
-      if (items.length >= 12) break;
-    }
-  } catch (e) { console.warn("rec:", e); }
-  localStorage.setItem("mytube_rec", JSON.stringify({ ts: Date.now(), items }));
-  fillRecRow(items);
+  }));
+  if (token !== state.accessToken) return;
+  const videos = results.flatMap(result => result.status === "fulfilled" ? result.value : []);
+  videos.sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
+  state.recommendations = Array.from(new Map(videos.map(video => [video.id, video])).values())
+    .map(video => ({ ...video, when: video.publishedAt ? timeAgo(video.publishedAt) : "" }));
+  renderRecRow();
 }
 
-function fillRecRow(items) {
-  const row = $("#recRow");
-  row.innerHTML = "";
-  items.slice(0, 12).forEach(v => row.appendChild(videoCard(v)));
+function renderRecRow() {
+  if (state.view !== "home") return;
+  const personal = state.recommendations.slice(0, 4);
+  const personalIds = new Set(personal.map(video => video.id));
+  const popular = state.popularVideos.filter(video => !personalIds.has(video.id));
+  const featured = [...personal, ...popular.slice(0, 4 - personal.length)];
+  $("#recSource").textContent = personal.length === 0 ? "Video popolari"
+    : personal.length === featured.length ? "Dai canali a cui sei iscritto"
+    : "Dai tuoi canali e dai video popolari";
+  $("#recConnect").hidden = !state.user?.id || !tokenClient || Boolean(state.accessToken);
+  $("#recRow").replaceChildren(...featured.map(video => videoCard(video, true)));
+  if (state.currentChip === "Tutto") {
+    const featuredIds = new Set(featured.map(video => video.id));
+    const more = state.popularVideos.filter(video => !featuredIds.has(video.id));
+    renderGrid(more.length ? more : state.popularVideos);
+  }
 }
 
 /* ---------- Router hash ---------- */
@@ -638,8 +689,8 @@ function route() {
       if (!hist.length) toast("Cronologia vuota: guarda qualche video!");
       break;
     case "#search":
-      document.body.classList.add("searching");
       showList("search");
+      document.body.classList.add("searching");
       $("#searchInput").focus();
       break;
     default:
@@ -663,12 +714,14 @@ function bindEvents() {
 
   $("#bnavSearch").addEventListener("click", () => {
     document.body.classList.add("searching");
+    $("#searchInput").focus();
   });
 
   $("#loginBtn").addEventListener("click", () => {
-    if (CONFIG.CLIENT_ID) window.google?.accounts.id.prompt();
+    if (CONFIG.CLIENT_ID) toast("Accesso Google non disponibile. Riprova tra poco.");
     else fakeLogin();
   });
+  $("#recConnect").addEventListener("click", requestYouTubeAccess);
 
   $("#playerToggle").addEventListener("click", () => {
     const order = ["af0", "af1", "af2", "yt"];
