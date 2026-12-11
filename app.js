@@ -145,14 +145,12 @@ const AD_FREE_HOSTS = [
 const YT_OFFICIAL = "https://www.youtube-nocookie.com/embed/";
 
 function playerMode() {
-  const m = localStorage.getItem("mytube_player");
+  const m = localStorage.getItem("mytube_player_v2");
   if (["yt", "af0", "af1", "af2"].includes(m)) return m;
-  // Default intelligente: su iOS il player ufficiale è più affidabile
-  // (Safari blocca i cookie di terze parti dei player Invidious).
-  // Su PC/Android si parte da "No pub".
-  const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
-    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  return isIOS ? "yt" : "af0";
+  // Default: player ufficiale YouTube — con Brave/uBlock Origin è già
+  // senza pubblicità ed è il più affidabile. I server "No pub" restano
+  // un click lontano per i browser senza estensioni (es. Safari iPhone).
+  return "yt";
 }
 
 function setPlayer(id) {
@@ -368,7 +366,7 @@ function bindEvents() {
   $("#playerToggle").addEventListener("click", () => {
     const order = ["af0", "af1", "af2", "yt"];
     const next = order[(order.indexOf(playerMode()) + 1) % order.length];
-    localStorage.setItem("mytube_player", next);
+    localStorage.setItem("mytube_player_v2", next);
     if (state.current) setPlayer(state.current.id);
     toast(next === "yt" ? "▶ Player ufficiale YouTube" : "🚫 Player senza pubblicità");
   });
