@@ -1,0 +1,350 @@
+/* =====================================================================
+   MyTube — clone di YouTube senza pubblicità
+   ---------------------------------------------------------------------
+   CONFIGurazione: inserisci qui le tue chiavi (vedi README.md).
+   - API_KEY   : chiave YouTube Data API v3 (Google Cloud Console)
+   - CLIENT_ID : OAuth client ID per l'accesso con account Google
+   Se sono vuote, l'app funziona comunque con una selezione demo.
+   ===================================================================== */
+const CONFIG = {
+  API_KEY: "",                 // es. "AIzaSy..."
+  CLIENT_ID: "",               // es. "1234-abc.apps.googleusercontent.com"
+};
+
+/* ---------- Dati demo (funzionano senza API key) ---------- */
+const DEMO_VIDEOS = [
+  { id: "dQw4w9WgXcQ", title: "Rick Astley — Never Gonna Give You Up", channel: "Rick Astley", views: "1,7 mld", when: "15 anni fa", duration: "3:33" },
+  { id: "9bZkp7q19f0", title: "PSY — Gangnam Style", channel: "PSY", views: "5,3 mld", when: "13 anni fa", duration: "4:13" },
+  { id: "kJQP7kiw5Fk", title: "Luis Fonsi — Despacito ft. Daddy Yankee", channel: "Luis Fonsi", views: "8,7 mld", when: "9 anni fa", duration: "4:42" },
+  { id: "JGwWNGJdvx8", title: "Ed Sheeran — Shape of You", channel: "Ed Sheeran", views: "6,4 mld", when: "9 anni fa", duration: "4:24" },
+  { id: "RgKAFK5djSk", title: "Wiz Khalifa — See You Again ft. Charlie Puth", channel: "Wiz Khalifa", views: "6,2 mld", when: "10 anni fa", duration: "3:58" },
+  { id: "OPf0YbXqDm0", title: "Mark Ronson — Uptown Funk ft. Bruno Mars", channel: "Mark Ronson", views: "5,4 mld", when: "11 anni fa", duration: "4:31" },
+  { id: "hT_nvWreIhg", title: "OneRepublic — Good Life", channel: "OneRepublic", views: "1,2 mld", when: "14 anni fa", duration: "4:41" },
+  { id: "fJ9rUzIMcZQ", title: "Queen — Bohemian Rhapsody (Official Video)", channel: "Queen Official", views: "2,1 mld", when: "16 anni fa", duration: "5:59" },
+  { id: "e-ORhEE9VVg", title: "Taylor Swift — Blank Space", channel: "Taylor Swift", views: "3,5 mld", when: "11 anni fa", duration: "4:32" },
+  { id: "CevxZvSJLk8", title: "Katy Perry — Roar", channel: "Katy Perry", views: "4,1 mld", when: "12 anni fa", duration: "4:30" },
+  { id: "YQHsXMglC9A", title: "Adele — Hello", channel: "Adele", views: "3,4 mld", when: "10 anni fa", duration: "6:07" },
+  { id: "nfWlot6h_JM", title: "Taylor Swift — Shake It Off", channel: "Taylor Swift", views: "3,4 mld", when: "11 anni fa", duration: "4:31" },
+  { id: "uelHwf8o7_U", title: "Love Is in the Air — John Paul Young", channel: "John Paul Young", views: "240 mln", when: "15 anni fa", duration: "3:56" },
+  { id: "450p7goxZqg", title: "John Summit — Where You Are", channel: "John Summit", views: "180 mln", when: "2 anni fa", duration: "3:26" },
+  { id: "5qap5aO4i9A", title: "lofi hip hop radio — beats to relax/study to", channel: "Lofi Girl", views: "in diretta", when: "—", duration: "LIVE" },
+  { id: "jfKfPfyJRdk", title: "lofi hip hop radio 📚 — beats to relax/study to", channel: "Lofi Girl", views: "in diretta", when: "—", duration: "LIVE" },
+  { id: "xvZqHgF55uI", title: "Il mio video di prova — Come funziona MyTube", channel: "Canale Demo", views: "10 mln", when: "1 anno fa", duration: "2:15" },
+  { id: "ZZ5LpwO-An4", title: "Afrojack, Sparksee — Tenfold", channel: "Afrojack", views: "300 mln", when: "12 anni fa", duration: "5:39" },
+];
+
+const DEMO_CHANNEL_EMOJI = ["🎵", "🎬", "🎮", "📺", "🎧", "🎤", "🏆", "🚀"];
+
+const CHIPS = ["Tutto", "Musica", "Live", "Gaming", "News", "Sport", "Film", "Podcast", "Cucina", "Viaggi", "Tecnologia"];
+
+/* ---------- Stato ---------- */
+const state = {
+  videos: DEMO_VIDEOS,
+  currentChip: "Tutto",
+  user: null,
+  history: JSON.parse(localStorage.getItem("mytube_history") || "[]"),
+};
+
+/* ---------- Helper DOM ---------- */
+const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => document.querySelectorAll(sel);
+
+function el(tag, cls, html) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (html != null) n.innerHTML = html;
+  return n;
+}
+
+function toast(msg) {
+  $$(".toast").forEach(t => t.remove());
+  const t = el("div", "toast", msg);
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 2500);
+}
+
+function thumb(id, quality = "hqdefault") {
+  return `https://i.ytimg.com/vi/${id}/${quality}.jpg`;
+}
+
+/* ---------- YouTube Data API ---------- */
+const apiEnabled = () => CONFIG.API_KEY.trim().length > 0;
+
+async function apiFetch(path) {
+  const sep = path.includes("?") ? "&" : "?";
+  const url = `https://www.googleapis.com/youtube/v3/${path}${sep}key=${CONFIG.API_KEY}&part=snippet,contentDetails,statistics&maxResults=24`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error("API " + res.status);
+  return res.json();
+}
+
+/* ---------- Rendering griglia ---------- */
+function videoCard(v, compact = false) {
+  const card = el("div", "card");
+  card.innerHTML = `
+    <div class="card-thumb">
+      <img src="${thumb(v.id)}" alt="" loading="lazy" />
+      ${v.duration ? `<span class="card-duration">${v.duration}</span>` : ""}
+    </div>
+    <div class="card-info">
+      <div class="card-avatar">${DEMO_CHANNEL_EMOJI[v.id.charCodeAt(0) % DEMO_CHANNEL_EMOJI.length]}</div>
+      <div>
+        <div class="card-title">${v.title}</div>
+        <div class="card-channel">${v.channel || ""}</div>
+        <div class="card-meta">${[v.views, v.when].filter(Boolean).join(" • ")}</div>
+      </div>
+    </div>`;
+  card.addEventListener("click", () => openVideo(v));
+  return card;
+}
+
+function renderGrid(list) {
+  const grid = $("#videoGrid");
+  grid.innerHTML = "";
+  $("#emptyMsg").hidden = list.length > 0;
+  list.forEach(v => grid.appendChild(videoCard(v)));
+}
+
+/* ---------- Viste ---------- */
+function showList(view) {
+  $("#viewList").hidden = false;
+  $("#viewWatch").hidden = true;
+  $("#player").src = "";
+  document.body.classList.remove("searching");
+  $$(".side-link, .bnav-item").forEach(a =>
+    a.classList.toggle("active", a.dataset.view === view || (view === "search" && a.id === "bnavSearch")));
+}
+
+async function openVideo(v) {
+  state.history = [v.id, ...state.history.filter(id => id !== v.id)].slice(0, 30);
+  localStorage.setItem("mytube_history", JSON.stringify(state.history));
+
+  $("#viewList").hidden = true;
+  $("#viewWatch").hidden = false;
+  window.scrollTo(0, 0);
+
+  // Player embed senza branding,autoplay-ready
+  const params = new URLSearchParams({
+    autoplay: "1", rel: "0", modestbranding: "1", playsinline: "1",
+  });
+  $("#player").src = `https://www.youtube-nocookie.com/embed/${v.id}?${params}`;
+
+  $("#watchTitle").textContent = v.title;
+  $("#watchChannel").innerHTML = `<b>${v.channel || "Canale"}</b><br>${[v.views, v.when].filter(Boolean).join(" • ")}`;
+  $("#likeCount").textContent = v.likes || "∞";
+
+  // Correlati: altri video della lista
+  const rel = $("#relatedGrid");
+  rel.innerHTML = "";
+  state.videos.filter(x => x.id !== v.id).slice(0, 8).forEach(x => rel.appendChild(videoCard(x, true)));
+}
+
+async function loadHome(chip = "Tutto") {
+  state.currentChip = chip;
+  renderChips();
+  showList("home");
+  $("#loading").hidden = false;
+
+  if (apiEnabled()) {
+    try {
+      const q = chip === "Tutto" ? "most popular music" : chip;
+      const path = chip === "Tutto"
+        ? `videos?chart=mostPopular&regionCode=IT`
+        : `search?type=video&q=${encodeURIComponent(q)}`;
+      const data = await apiFetch(path);
+      state.videos = (data.items || []).map(parseApiVideo);
+    } catch (e) {
+      console.warn("API non disponibile, uso demo:", e);
+    }
+  }
+
+  let list = state.videos;
+  if (chip === "Musica") list = list.filter(v => /music|song|ft\.|—|video|official/i.test(v.title)) || list;
+  renderGrid(list);
+  $("#loading").hidden = true;
+}
+
+function parseApiVideo(item) {
+  const s = item.snippet;
+  return {
+    id: item.id.videoId || item.id,
+    title: s.title,
+    channel: s.channelTitle,
+    views: item.statistics?.viewCount ? Number(item.statistics.viewCount).toLocaleString("it-IT") + " visualizzazioni" : "",
+    when: s.publishedAt ? timeAgo(s.publishedAt) : "",
+    duration: isoDuration(item.contentDetails?.duration),
+  };
+}
+
+function isoDuration(iso) {
+  if (!iso) return "";
+  const m = iso.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
+  if (!m) return "";
+  const [, h, min, s] = m;
+  return h ? `${h}:${(min||"0").padStart(2,"0")}:${(s||"0").padStart(2,"0")}`
+           : `${min||"0"}:${(s||"0").padStart(2,"0")}`;
+}
+
+function timeAgo(iso) {
+  const diff = (Date.now() - new Date(iso)) / 1000;
+  const units = [["anno", 31536000], ["mesi", 2592000], ["giorni", 86400], ["ore", 3600], ["minuti", 60]];
+  for (const [name, secs] of units) {
+    const n = Math.floor(diff / secs);
+    if (n >= 1) return `${n} ${name}${n > 1 ? "i" : ""} fa`;
+  }
+  return "da poco";
+}
+
+function renderChips() {
+  const box = $("#chips");
+  box.innerHTML = "";
+  CHIPS.forEach(c => {
+    const chip = el("button", "chip" + (c === state.currentChip ? " active" : ""), c);
+    chip.addEventListener("click", () => loadHome(c));
+    box.appendChild(chip);
+  });
+}
+
+/* ---------- Ricerca ---------- */
+async function doSearch(query) {
+  if (!query.trim()) return;
+  showList("search");
+  $("#loading").hidden = false;
+
+  if (apiEnabled()) {
+    try {
+      const data = await apiFetch(`search?type=video&q=${encodeURIComponent(query)}`);
+      state.videos = (data.items || []).map(parseApiVideo);
+    } catch (e) { console.warn(e); }
+  } else {
+    const q = query.toLowerCase();
+    state.videos = DEMO_VIDEOS.filter(v =>
+      v.title.toLowerCase().includes(q) || (v.channel || "").toLowerCase().includes(q));
+  }
+  renderGrid(state.videos);
+  $("#loading").hidden = true;
+}
+
+/* ---------- Login con Google ---------- */
+function initGoogle() {
+  if (!CONFIG.CLIENT_ID) return;
+  const s = document.createElement("script");
+  s.src = "https://accounts.google.com/gsi/client";
+  s.onload = () => {
+    window.google.accounts.id.initialize({
+      client_id: CONFIG.CLIENT_ID,
+      callback: onGoogleSignIn,
+      auto_select: false,
+    });
+    window.google.accounts.id.renderButton($("#loginBtn"), { theme: "filled_blue", size: "medium" });
+  };
+  document.head.appendChild(s);
+}
+
+function onGoogleSignIn(response) {
+  try {
+    const payload = JSON.parse(atob(response.credential.split(".")[1]));
+    state.user = { name: payload.name, picture: payload.picture };
+  } catch { state.user = { name: "Tu", picture: "" }; }
+  updateUserUI();
+  toast(`Ciao ${state.user.name}! 👋`);
+}
+
+function fakeLogin() {
+  state.user = { name: "Francesco", picture: "" };
+  updateUserUI();
+  toast("Accesso demo effettuato ✨");
+}
+
+function updateUserUI() {
+  const loginBtn = $("#loginBtn");
+  if (CONFIG.CLIENT_ID) { loginBtn.style.display = "none"; }
+  if (state.user) {
+    loginBtn.hidden = true;
+    const av = $("#userAvatar");
+    av.hidden = false;
+    if (state.user.picture) av.src = state.user.picture;
+    else { av.src = ""; av.alt = state.user.name; av.style.cssText = "background:#7abaff;color:#0f0f0f;display:grid;place-items:center;font-weight:700;"; av.textContent = state.user.name[0]; }
+
+    // Iscrizioni demo nella sidebar
+    const box = $("#sideChannels");
+    box.innerHTML = "";
+    ["Lofi Girl", "Queen Official", "Ed Sheeran", "Luis Fonsi"].forEach(c => {
+      const a = el("a", "side-channel", `<img src="${thumb(DEMO_VIDEOS.find(v=>v.channel===c)?.id || "dQw4w9WgXcQ")}" alt="" /><span>${c}</span>`);
+      a.href = "#/";
+      box.appendChild(a);
+    });
+  }
+}
+
+/* ---------- Router hash ---------- */
+function route() {
+  const hash = location.hash;
+  if (hash.startsWith("#/watch/")) {
+    const id = hash.split("/")[2];
+    const v = state.videos.find(x => x.id === id) || DEMO_VIDEOS.find(x => x.id === id);
+    if (v) openVideo(v);
+    return;
+  }
+  switch (hash) {
+    case "#trending": showList("trending"); renderChips(); renderGrid([...DEMO_VIDEOS].sort(() => Math.random() - .5)); break;
+    case "#subscriptions":
+      showList("subscriptions"); renderChips();
+      if (!state.user && CONFIG.CLIENT_ID === "") fakeLogin();
+      renderGrid(state.videos.slice(0, 12));
+      break;
+    case "#history":
+      showList("history"); renderChips();
+      const hist = state.history.map(id => DEMO_VIDEOS.find(v => v.id === id)).filter(Boolean);
+      renderGrid(hist.length ? hist : DEMO_VIDEOS);
+      if (!hist.length) toast("Cronologia vuota: guarda qualche video!");
+      break;
+    case "#search":
+      document.body.classList.add("searching");
+      showList("search");
+      $("#searchInput").focus();
+      break;
+    default:
+      loadHome(state.currentChip);
+  }
+}
+
+/* ---------- Eventi ---------- */
+function bindEvents() {
+  $("#menuBtn").addEventListener("click", () => {
+    $("#sidebar").classList.toggle("open");
+    document.body.classList.toggle("sidebar-hidden");
+  });
+
+  $("#searchForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const q = $("#searchInput").value;
+    document.body.classList.remove("searching");
+    location.hash = "#/";
+    doSearch(q);
+  });
+
+  $("#bnavSearch").addEventListener("click", () => {
+    document.body.classList.add("searching");
+  });
+
+  $("#loginBtn").addEventListener("click", () => {
+    if (CONFIG.CLIENT_ID) window.google?.accounts.id.prompt();
+    else fakeLogin();
+  });
+
+  $("#likeBtn").addEventListener("click", () => toast("Mi piace! 👍"));
+  $("#shareBtn").addEventListener("click", () => {
+    const url = location.href;
+    navigator.share ? navigator.share({ title: "MyTube", url }) :
+      (navigator.clipboard?.writeText(url), toast("Link copiato! 🔗"));
+  });
+  $("#saveBtn").addEventListener("click", () => toast("Salvato in «Video da vedere più tardi»"));
+
+  window.addEventListener("hashchange", route);
+}
+
+/* ---------- Avvio ---------- */
+bindEvents();
+initGoogle();
+route();
