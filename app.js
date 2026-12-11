@@ -145,7 +145,13 @@ const YT_OFFICIAL = "https://www.youtube-nocookie.com/embed/";
 
 function playerMode() {
   const m = localStorage.getItem("mytube_player");
-  return (m === "yt" || m === "af1") ? m : "af0";
+  if (m === "yt" || m === "af1" || m === "af0") return m;
+  // Default intelligente: su iOS il player ufficiale è più affidabile
+  // (Safari blocca i cookie di terze parti dei player Invidious).
+  // Su PC/Android si parte da "No pub".
+  const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  return isIOS ? "yt" : "af0";
 }
 
 function setPlayer(id) {
