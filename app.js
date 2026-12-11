@@ -43,7 +43,15 @@ const state = {
   currentChip: "Tutto",
   user: null,
   history: JSON.parse(localStorage.getItem("mytube_history") || "[]"),
+  accessToken: sessionStorage.getItem("mytube_token") || null,
+  channels: null,
 };
+
+// Iscrizioni in cache (valide 24h) per mostrarle subito anche senza login
+try {
+  const cached = JSON.parse(localStorage.getItem("mytube_channels") || "null");
+  if (cached && Date.now() - cached.ts < 86400000) state.channels = cached.channels;
+} catch { /* cache corrotta */ }
 
 /* ---------- Helper DOM ---------- */
 const $ = (sel) => document.querySelector(sel);
@@ -70,9 +78,9 @@ function thumb(id, quality = "hqdefault") {
 /* ---------- YouTube Data API ---------- */
 const apiEnabled = () => CONFIG.API_KEY.trim().length > 0;
 
-async function apiFetch(path, parts = "snippet,contentDetails,statistics") {
+async function apiFetch(path, parts = "snippet,contentDetails,statistics", max = 24) {
   const sep = path.includes("?") ? "&" : "?";
-  const url = `https://www.googleapis.com/youtube/v3/${path}${sep}key=${CONFIG.API_KEY}&part=${parts}&maxResults=24`;
+  const url = `https://www.googleapis.com/youtube/v3/${path}${sep}key=${CONFIG.API_KEY}&part=${parts}&maxResults=${max}`;
   const res = await fetch(url);
   if (!res.ok) throw new Error("API " + res.status);
   return res.json();
@@ -111,6 +119,10 @@ function showList(view) {
   $("#viewWatch").hidden = true;
   $("#player").src = "";
   document.body.classList.remove("searching");
+  $("#channelHeader").hidden = view !== "channel";
+  $("#recSection").hidden = view !== "home";
+  $("#chips").hidden = (view === "channel" || view === "subscriptions");
+  $("#videoGrid").style.gridTemplateColumns = "";
   $$(".side-link, .bnav-item").forEach(a =>
     a.classList.toggle("active", a.dataset.view === view || (view === "search" && a.id === "bnavSearch")));
 }
@@ -193,6 +205,7 @@ async function loadHome(chip = "Tutto") {
   if (chip === "Musica") list = list.filter(v => /music|song|ft\.|—|video|official/i.test(v.title)) || list;
   renderGrid(list);
   $("#loading").hidden = true;
+  renderRecRow();
 }
 
 function parseApiVideo(item) {
@@ -268,6 +281,18 @@ function initGoogle() {
       auto_select: false,
     });
     window.google.accounts.id.renderButton($("#loginBtn"), { theme: "filled_blue", size: "medium" });
+    // Token client per leggere le ISCRIZIONI (scope youtube.readonly)
+    window.tokenClient = window.google.accounts.oauth2.initTokenClient({
+      client_id: CONFIG.CLIENT_ID,
+      scope: "https://www.googleapis.com/auth/youtube.readonly",
+      callback: (resp) => {
+        if (resp.access_token) {
+          state.accessToken = resp.access_token;
+          sessionStorage.setItem("mytube_token", resp.access_token);
+          loadSubscriptions();
+        }
+      },
+    });
   };
   document.head.appendChild(s);
 }
@@ -279,6 +304,13 @@ function onGoogleSignIn(response) {
   } catch { state.user = { name: "Tu", picture: "" }; }
   updateUserUI();
   toast(`Ciao ${state.user.name}! 👋`);
+
+  // Iscrizioni reali dal canale YouTube
+  if (state.channels) { renderSideChannels(); renderRecRow(); }
+  if (window.tokenClient) {
+    if (state.accessToken) loadSubscriptions();
+    else window.tokenClient.requestToken(); // chiede il consenso (una sola volta)
+  }
 }
 
 function fakeLogin() {
@@ -297,15 +329,149 @@ function updateUserUI() {
     if (state.user.picture) av.src = state.user.picture;
     else { av.src = ""; av.alt = state.user.name; av.style.cssText = "background:#7abaff;color:#0f0f0f;display:grid;place-items:center;font-weight:700;"; av.textContent = state.user.name[0]; }
 
-    // Iscrizioni demo nella sidebar
+    // Iscrizioni nella sidebar: vere se disponibili, demo come riserva
     const box = $("#sideChannels");
-    box.innerHTML = "";
-    ["Lofi Girl", "Queen Official", "Ed Sheeran", "Luis Fonsi"].forEach(c => {
-      const a = el("a", "side-channel", `<img src="${thumb(DEMO_VIDEOS.find(v=>v.channel===c)?.id || "dQw4w9WgXcQ")}" alt="" /><span>${c}</span>`);
-      a.href = "#/";
-      box.appendChild(a);
-    });
+    if (state.channels?.length) {
+      renderSideChannels();
+    } else {
+      box.innerHTML = "";
+      ["Lofi Girl", "Queen Official", "Ed Sheeran", "Luis Fonsi"].forEach(c => {
+        const a = el("a", "side-channel", `<img src="${thumb(DEMO_VIDEOS.find(v=>v.channel===c)?.id || "dQw4w9WgXcQ")}" alt="" /><span>${c}</span>`);
+        a.href = "#/";
+        box.appendChild(a);
+      });
+    }
   }
+}
+
+/* ---------- Iscrizioni reali (dal canale YouTube dell'utente) ---------- */
+async function loadSubscriptions() {
+  if (!state.accessToken) return;
+  try {
+    const r = await fetch("https://www.googleapis.com/youtube/v3/subscriptions?part=snippet&mine=true&maxResults=50",
+      { headers: { Authorization: "Bearer " + state.accessToken } });
+    if (r.status === 401) {
+      state.accessToken = null;
+      sessionStorage.removeItem("mytube_token");
+      return;
+    }
+    if (!r.ok) throw new Error("subs " + r.status);
+    const data = await r.json();
+    const subs = (data.items || []).map(i => ({
+      id: i.snippet.resourceId.channelId,
+      title: i.snippet.title,
+    }));
+
+    // Avatar dei canali
+    let thumbs = {};
+    if (subs.length) {
+      const ids = subs.map(s => s.id).join(",");
+      const r2 = await fetch(`https://www.googleapis.com/youtube/v3/channels?part=snippet&id=${ids}&key=${CONFIG.API_KEY}`);
+      if (r2.ok) {
+        const d2 = await r2.json();
+        (d2.items || []).forEach(c => { thumbs[c.id] = c.snippet.thumbnails?.default?.url; });
+      }
+    }
+    state.channels = subs.map(s => ({ ...s, thumb: thumbs[s.id] }));
+    localStorage.setItem("mytube_channels", JSON.stringify({ ts: Date.now(), channels: state.channels }));
+    localStorage.removeItem("mytube_rec"); // ricachea i raccomandati
+
+    renderSideChannels();
+    renderRecRow();
+    if (location.hash === "#subscriptions") renderSubscriptionsView();
+    if (state.channels.length) toast(`📺 ${state.channels.length} canali iscritti caricati!`);
+  } catch (e) {
+    console.warn("iscrizioni:", e);
+  }
+}
+
+function renderSideChannels() {
+  const box = $("#sideChannels");
+  if (!state.channels?.length) return;
+  box.innerHTML = "";
+  state.channels.slice(0, 25).forEach(ch => {
+    const a = el("a", "side-channel",
+      `${ch.thumb ? `<img src="${ch.thumb}" alt="" />` : `<span style="font-size:20px">📺</span>`}<span>${ch.title}</span>`);
+    a.href = "#/channel/" + ch.id;
+    box.appendChild(a);
+  });
+}
+
+function channelCard(ch) {
+  const c = el("div", "channel-card",
+    `${ch.thumb ? `<img src="${ch.thumb}" alt="" />` : `<div class="avatar-fallback">📺</div>`}
+     <div class="name">${ch.title}</div>`);
+  c.addEventListener("click", () => { location.hash = "#/channel/" + ch.id; });
+  return c;
+}
+
+function renderSubscriptionsView() {
+  showList("subscriptions");
+  const grid = $("#videoGrid");
+  grid.innerHTML = "";
+  if (state.channels?.length) {
+    $("#emptyMsg").hidden = true;
+    grid.style.gridTemplateColumns = "repeat(auto-fill, minmax(150px, 1fr))";
+    state.channels.forEach(ch => grid.appendChild(channelCard(ch)));
+  } else {
+    $("#emptyMsg").hidden = false;
+    $("#emptyMsg").textContent = state.user
+      ? "Caricamento iscritti… (se vedi questo, riprova ad accedere)"
+      : "Accedi con Google per vedere i tuoi canali iscritti 📺";
+    grid.style.gridTemplateColumns = "";
+  }
+}
+
+async function showChannel(chId) {
+  showList("channel");
+  const ch = state.channels?.find(c => c.id === chId);
+  $("#channelHeader").textContent = "📺 " + (ch?.title || "Canale");
+  $("#loading").hidden = false;
+  try {
+    const data = await apiFetch(`search?type=video&channelId=${chId}&order=date`);
+    state.videos = (data.items || []).map(parseApiVideo);
+  } catch (e) {
+    console.warn("canale:", e);
+  }
+  renderGrid(state.videos);
+  $("#loading").hidden = true;
+}
+
+/* ---------- Raccomandati in home (video dai tuoi canali) ---------- */
+async function renderRecRow() {
+  const sec = $("#recSection"), row = $("#recRow");
+  if (!state.channels?.length) { sec.hidden = true; return; }
+
+  const cachedRec = JSON.parse(localStorage.getItem("mytube_rec") || "null");
+  if (cachedRec && Date.now() - cachedRec.ts < 3600000) {
+    fillRecRow(cachedRec.items);
+    sec.hidden = false;
+    return;
+  }
+
+  sec.hidden = false;
+  row.innerHTML = '<div class="loading">Carico i video dai tuoi canali…</div>';
+  const items = [];
+  try {
+    for (const ch of state.channels.slice(0, 6)) {
+      const data = await apiFetch(`search?type=video&channelId=${ch.id}&order=date`, "snippet", 3);
+      (data.items || []).forEach(i => items.push({
+        id: i.id.videoId,
+        title: i.snippet.title,
+        channel: i.snippet.channelTitle,
+        when: timeAgo(i.snippet.publishedAt),
+      }));
+      if (items.length >= 12) break;
+    }
+  } catch (e) { console.warn("rec:", e); }
+  localStorage.setItem("mytube_rec", JSON.stringify({ ts: Date.now(), items }));
+  fillRecRow(items);
+}
+
+function fillRecRow(items) {
+  const row = $("#recRow");
+  row.innerHTML = "";
+  items.slice(0, 12).forEach(v => row.appendChild(videoCard(v)));
 }
 
 /* ---------- Router hash ---------- */
@@ -317,13 +483,13 @@ function route() {
     if (v) openVideo(v);
     return;
   }
+  if (hash.startsWith("#/channel/")) {
+    showChannel(hash.split("/")[2]);
+    return;
+  }
   switch (hash) {
     case "#trending": showList("trending"); renderChips(); renderGrid([...DEMO_VIDEOS].sort(() => Math.random() - .5)); break;
-    case "#subscriptions":
-      showList("subscriptions"); renderChips();
-      if (!state.user && CONFIG.CLIENT_ID === "") fakeLogin();
-      renderGrid(state.videos.slice(0, 12));
-      break;
+    case "#subscriptions": renderSubscriptionsView(); break;
     case "#history":
       showList("history"); renderChips();
       const hist = state.history.map(id => DEMO_VIDEOS.find(v => v.id === id)).filter(Boolean);
@@ -384,4 +550,5 @@ function bindEvents() {
 /* ---------- Avvio ---------- */
 bindEvents();
 initGoogle();
+if (state.channels) renderSideChannels();
 route();

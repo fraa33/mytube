@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black" />
   <title>MyTube — Il tuo YouTube senza pubblicità</title>
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="style.css?v=8" />
+  <link rel="stylesheet" href="style.css?v=9" />
 </head>
 <body>
 
@@ -75,6 +75,11 @@
 
     <!-- Vista: home / ricerca / tendenze -->
     <section id="viewList">
+      <h2 class="section-title" id="channelHeader" hidden></h2>
+      <div id="recSection" hidden>
+        <h2 class="section-title">🎯 I tuoi raccomandati</h2>
+        <div class="rec-row" id="recRow"></div>
+      </div>
       <div class="chips" id="chips"></div>
       <div class="grid" id="videoGrid"></div>
       <div class="loading" id="loading" hidden>Caricamento…</div>
@@ -127,6 +132,6 @@
     </a>
   </nav>
 
-  <script src="app.js?v=8"></script>
+  <script src="app.js?v=9"></script>
 </body>
 </html>
