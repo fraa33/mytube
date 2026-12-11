@@ -123,11 +123,8 @@ async function openVideo(v) {
   $("#viewWatch").hidden = false;
   window.scrollTo(0, 0);
 
-  // Player embed senza branding,autoplay-ready
-  const params = new URLSearchParams({
-    autoplay: "1", rel: "0", modestbranding: "1", playsinline: "1",
-  });
-  $("#player").src = `https://www.youtube-nocookie.com/embed/${v.id}?${params}`;
+  setPlayer(v.id);
+  state.current = v;
 
   $("#watchTitle").textContent = v.title;
   $("#watchChannel").innerHTML = `<b>${v.channel || "Canale"}</b><br>${[v.views, v.when].filter(Boolean).join(" • ")}`;
@@ -137,6 +134,26 @@ async function openVideo(v) {
   const rel = $("#relatedGrid");
   rel.innerHTML = "";
   state.videos.filter(x => x.id !== v.id).slice(0, 8).forEach(x => rel.appendChild(videoCard(x, true)));
+}
+
+/* Player con/senza pubblicità (default: senza) */
+const AD_FREE = "https://yewtu.be/embed/";
+const YT_OFFICIAL = "https://www.youtube-nocookie.com/embed/";
+
+function isAdFree() { return localStorage.getItem("mytube_adfree") !== "0"; }
+
+function setPlayer(id) {
+  const toggle = $("#playerToggle");
+  if (isAdFree()) {
+    $("#player").src = `${AD_FREE}${id}?autoplay=1&rel=0`;
+    toggle.textContent = "🚫 No pub ✓";
+    toggle.title = "Player senza pubblicità (clicca per il player ufficiale)";
+  } else {
+    const params = new URLSearchParams({ autoplay: "1", rel: "0", modestbranding: "1", playsinline: "1" });
+    $("#player").src = `${YT_OFFICIAL}${id}?${params}`;
+    toggle.textContent = "▶ YouTube";
+    toggle.title = "Player ufficiale YouTube (clicca per tornare senza pubblicità)";
+  }
 }
 
 async function loadHome(chip = "Tutto") {
@@ -332,6 +349,11 @@ function bindEvents() {
     else fakeLogin();
   });
 
+  $("#playerToggle").addEventListener("click", () => {
+    localStorage.setItem("mytube_adfree", isAdFree() ? "0" : "1");
+    if (state.current) setPlayer(state.current.id);
+    toast(isAdFree() ? "🚫 Player senza pubblicità" : "▶ Player ufficiale YouTube");
+  });
   $("#likeBtn").addEventListener("click", () => toast("Mi piace! 👍"));
   $("#shareBtn").addEventListener("click", () => {
     const url = location.href;
