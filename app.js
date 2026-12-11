@@ -138,14 +138,15 @@ async function openVideo(v) {
 
 /* Player con/senza pubblicità (default: senza) */
 const AD_FREE_HOSTS = [
-  "https://invidious.tiekoetter.com",
+  "https://invidious.f5.si",
   "https://yt.chocolatemoo53.com",
+  "https://invidious.tiekoetter.com",
 ];
 const YT_OFFICIAL = "https://www.youtube-nocookie.com/embed/";
 
 function playerMode() {
   const m = localStorage.getItem("mytube_player");
-  if (m === "yt" || m === "af1" || m === "af0") return m;
+  if (["yt", "af0", "af1", "af2"].includes(m)) return m;
   // Default intelligente: su iOS il player ufficiale è più affidabile
   // (Safari blocca i cookie di terze parti dei player Invidious).
   // Su PC/Android si parte da "No pub".
@@ -163,9 +164,10 @@ function setPlayer(id) {
     toggle.textContent = "▶ YouTube";
     toggle.title = "Player ufficiale YouTube (clicca per tornare senza pubblicità)";
   } else {
-    const host = AD_FREE_HOSTS[mode === "af1" ? 1 : 0];
+    const idx = Number(mode.slice(2)); // af0 -> 0, af1 -> 1, af2 -> 2
+    const host = AD_FREE_HOSTS[idx];
     $("#player").src = `${host}/embed/${id}?autoplay=1&rel=0`;
-    toggle.textContent = mode === "af1" ? "🚫 No pub 2 ✓" : "🚫 No pub ✓";
+    toggle.textContent = idx === 0 ? "🚫 No pub ✓" : `🚫 No pub ${idx + 1} ✓`;
     toggle.title = "Player senza pubblicità (clicca per cambiare)";
   }
 }
@@ -364,7 +366,7 @@ function bindEvents() {
   });
 
   $("#playerToggle").addEventListener("click", () => {
-    const order = ["af0", "af1", "yt"];
+    const order = ["af0", "af1", "af2", "yt"];
     const next = order[(order.indexOf(playerMode()) + 1) % order.length];
     localStorage.setItem("mytube_player", next);
     if (state.current) setPlayer(state.current.id);
