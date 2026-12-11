@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black" />
   <title>MyTube — Il tuo YouTube senza pubblicità</title>
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="style.css?v=10" />
+  <link rel="stylesheet" href="style.css?v=11" />
 </head>
 <body>
 
@@ -94,18 +94,46 @@
             <iframe id="player" src="" frameborder="0" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>
           </div>
           <h1 class="watch-title" id="watchTitle"></h1>
-          <div class="watch-meta">
-            <div class="watch-channel" id="watchChannel"></div>
-            <div class="watch-actions">
-              <button class="pill" id="likeBtn">👍 <span id="likeCount"></span></button>
-              <button class="pill" id="shareBtn">↪ Condividi</button>
-              <button class="pill" id="saveBtn">＋ Salvato</button>
-              <button class="pill" id="playerToggle" title="Cambia player"></button>
+          <div class="watch-channel-row">
+            <img class="ch-avatar" id="chAvatar" alt="" hidden />
+            <div class="ch-info">
+              <b id="chName"></b>
+              <span id="chSubs"></span>
             </div>
+            <button class="pill subscribe" id="subBtn">Iscriviti</button>
+          </div>
+          <div class="watch-actions">
+            <button class="pill" id="likeBtn">👍 <span id="likeCount"></span></button>
+            <button class="pill" id="shareBtn">↪ Condividi</button>
+            <button class="pill" id="saveBtn">＋ Salvato</button>
+            <button class="pill" id="playerToggle" title="Cambia player"></button>
+          </div>
+          <div class="desc-box" id="descBox">
+            <div class="desc-meta" id="descMeta"></div>
+            <div class="desc-text" id="descText"></div>
+            <button class="desc-more" id="descMore">… altro</button>
+          </div>
+          <div class="comments">
+            <div class="comments-head">
+              <b id="commentsCount"></b>
+              <label>Ordina per
+                <select id="commentsOrder">
+                  <option value="relevance">Rilevanza</option>
+                  <option value="time">Data</option>
+                </select>
+              </label>
+            </div>
+            <div id="commentsList"></div>
           </div>
         </div>
         <aside class="watch-right">
-          <h3>Correlati</h3>
+          <div class="upnext" id="upNext" hidden></div>
+          <div class="rel-tabs">
+            <button class="rel-tab active" data-tab="rel">Video correlati</button>
+            <button class="rel-tab" data-tab="foryou">Per te</button>
+            <button class="rel-tab" data-tab="uploads">Caricamenti recenti</button>
+            <button class="rel-tab" data-tab="watched">Guardati</button>
+          </div>
           <div id="relatedGrid" class="related-grid"></div>
         </aside>
       </div>
@@ -132,6 +160,6 @@
     </a>
   </nav>
 
-  <script src="app.js?v=10"></script>
+  <script src="app.js?v=11"></script>
 </body>
 </html>

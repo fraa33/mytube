@@ -97,9 +97,9 @@ function videoCard(v, compact = false) {
     <div class="card-info">
       <div class="card-avatar">${DEMO_CHANNEL_EMOJI[v.id.charCodeAt(0) % DEMO_CHANNEL_EMOJI.length]}</div>
       <div>
-        <div class="card-title">${v.title}</div>
-        <div class="card-channel">${v.channel || ""}</div>
-        <div class="card-meta">${[v.views, v.when].filter(Boolean).join(" • ")}</div>
+        <div class="card-title">${esc(v.title)}</div>
+        <div class="card-channel">${esc(v.channel || "")}</div>
+        <div class="card-meta">${[esc(v.views), esc(v.when)].filter(Boolean).join(" • ")}</div>
       </div>
     </div>`;
   card.addEventListener("click", () => openVideo(v));
@@ -128,7 +128,9 @@ function showList(view) {
 }
 
 async function openVideo(v) {
-  state.history = [v.id, ...state.history.filter(id => id !== v.id)].slice(0, 30);
+  // Cronologia con oggetto completo (serve per la tab "Guardati")
+  const entry = { id: v.id, title: v.title, channel: v.channel, when: v.when };
+  state.history = [entry, ...state.history.filter(h => (h.id || h) !== v.id)].slice(0, 30);
   localStorage.setItem("mytube_history", JSON.stringify(state.history));
 
   $("#viewList").hidden = true;
@@ -139,13 +141,141 @@ async function openVideo(v) {
   state.current = v;
 
   $("#watchTitle").textContent = v.title;
-  $("#watchChannel").innerHTML = `<b>${v.channel || "Canale"}</b><br>${[v.views, v.when].filter(Boolean).join(" • ")}`;
   $("#likeCount").textContent = v.likes || "∞";
+  $("#descMeta").textContent = [v.views, v.when].filter(Boolean).join(" • ");
+  $("#descText").textContent = v.description || "🎬 Video da YouTube — guardalo su MyTube, senza pubblicità!";
+  $("#descBox").classList.remove("open");
+  $("#descMore").textContent = "… altro";
+  const sub = $("#subBtn");
+  sub.classList.remove("on"); sub.textContent = "Iscriviti";
 
-  // Correlati: altri video della lista
-  const rel = $("#relatedGrid");
-  rel.innerHTML = "";
-  state.videos.filter(x => x.id !== v.id).slice(0, 8).forEach(x => rel.appendChild(videoCard(x, true)));
+  renderChannelRow(v);
+  loadComments(v.id, "relevance");
+  renderRelatedTab("rel", v);
+}
+
+/* ---------- Riga canale (avatar + iscritti) ---------- */
+async function renderChannelRow(v) {
+  const av = $("#chAvatar"), name = $("#chName"), subs = $("#chSubs");
+  name.textContent = v.channel || "Canale";
+  subs.textContent = "";
+  av.hidden = true; av.removeAttribute("src");
+  if (v.channelId && apiEnabled()) {
+    try {
+      const d = await apiFetch(`channels?id=${v.channelId}`, "snippet,statistics", 1);
+      const c = d.items && d.items[0];
+      if (c) {
+        name.textContent = c.snippet.title;
+        const n = Number(c.statistics && c.statistics.subscriberCount);
+        if (n) subs.textContent = new Intl.NumberFormat("it-IT", { notation: "compact", maximumFractionDigits: 1 }).format(n) + " iscritti";
+        const t = c.snippet.thumbnails && c.snippet.thumbnails.default;
+        if (t && t.url) { av.src = t.url; av.hidden = false; }
+      }
+    } catch (e) { console.warn("canale:", e); }
+  }
+}
+
+/* ---------- Commenti ---------- */
+async function loadComments(videoId, order) {
+  const list = $("#commentsList"), count = $("#commentsCount");
+  count.textContent = "";
+  list.innerHTML = '<div class="loading">Commenti…</div>';
+  if (!apiEnabled()) { list.innerHTML = ""; return; }
+  try {
+    const url = `https://www.googleapis.com/youtube/v3/commentThreads?part=snippet&videoId=${videoId}&order=${order}&maxResults=20&key=${CONFIG.API_KEY}`;
+    const r = await fetch(url);
+    const d = await r.json();
+    count.textContent = (d.pageInfo && d.pageInfo.totalResults ? d.pageInfo.totalResults : 0).toLocaleString("it-IT") + " commenti";
+    list.innerHTML = "";
+    (d.items || []).forEach(it => {
+      const s = it.snippet.topLevelComment.snippet;
+      const c = el("div", "comment");
+      const avatar = s.authorThumbnailUrl
+        ? `<img src="${s.authorThumbnailUrl}" alt="" loading="lazy" />`
+        : `<img src="" alt="" style="background:#1c62b9" onerror="this.style.visibility='hidden'" />`;
+      c.innerHTML = `${avatar}<div class="c-body">
+        <div class="c-top"><b>${s.authorDisplayName}</b><span>${timeAgo(s.publishedAt)}</span></div>
+        <div class="c-text">${(s.textOriginal || s.text || "").slice(0, 700)}</div>
+        <div class="c-like">👍 ${Number(s.likeCount || 0).toLocaleString("it-IT")}</div>
+      </div>`;
+      list.appendChild(c);
+    });
+    if (!(d.items || []).length) list.innerHTML = '<div class="empty-msg">Nessun commento per questo video. 😴</div>';
+  } catch (e) {
+    console.warn("commenti:", e);
+    list.innerHTML = "";
+  }
+}
+
+/* ---------- Tab correlati ---------- */
+const relCache = {};
+
+async function renderRelatedTab(tab, v) {
+  $$(".rel-tab").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
+  const grid = $("#relatedGrid");
+  const key = v.id + ":" + tab;
+  if (relCache[key]) { fillRelated(relCache[key]); return; }
+
+  grid.innerHTML = '<div class="loading">Caricamento…</div>';
+  let items = [];
+  try {
+    if (tab === "foryou") {
+      const d = await apiFetch(`videos?chart=mostPopular&regionCode=IT`);
+      items = (d.items || []).map(parseApiVideo);
+    } else if (tab === "uploads" && v.channelId) {
+      const d = await apiFetch(`search?type=video&channelId=${v.channelId}&order=date`, "snippet");
+      items = (d.items || []).map(parseApiVideo).filter(x => x.id !== v.id);
+    } else if (tab === "watched") {
+      items = state.history
+        .map(h => (h.id ? h : Object.assign({ id: h }, DEMO_VIDEOS.find(x => x.id === h) || {})))
+        .filter(x => x.id && x.id !== v.id && x.title)
+        .slice(0, 12);
+    } else { // "rel": prima dal canale del video, poi popolarità
+      if (v.channelId) {
+        const d = await apiFetch(`search?type=video&channelId=${v.channelId}&order=date`, "snippet");
+        items = (d.items || []).map(parseApiVideo).filter(x => x.id !== v.id).slice(0, 8);
+      }
+      if (items.length < 8) {
+        const d2 = await apiFetch(`videos?chart=mostPopular&regionCode=IT`);
+        const pop = (d2.items || []).map(parseApiVideo)
+          .filter(x => x.id !== v.id && !items.some(i => i.id === x.id));
+        items = items.concat(pop).slice(0, 12);
+      }
+    }
+  } catch (e) { console.warn("correlati:", e); }
+  relCache[key] = items;
+  fillRelated(items);
+}
+
+function fillRelated(items) {
+  const grid = $("#relatedGrid");
+  const un = $("#upNext");
+  grid.innerHTML = "";
+  if (items.length) {
+    un.hidden = false;
+    un.innerHTML = `Avanti: <b>${esc(items[0].title)}</b>`;
+    un.onclick = () => openVideo(items[0]);
+    items.slice(1, 15).forEach(x => grid.appendChild(relatedCard(x)));
+  } else {
+    un.hidden = true;
+    grid.innerHTML = '<div class="empty-msg">Niente qui per ora. 😕</div>';
+  }
+}
+
+function relatedCard(v) {
+  const it = el("div", "related-item");
+  it.innerHTML = `
+    <div class="card-thumb">
+      <img src="${thumb(v.id)}" alt="" loading="lazy" />
+      ${v.duration ? `<span class="card-duration">${v.duration}</span>` : ""}
+    </div>
+    <div style="min-width:0">
+      <div class="card-title">${esc(v.title)}</div>
+      <div class="card-channel">${esc(v.channel || "")}</div>
+      <div class="card-meta">${[esc(v.views), esc(v.when)].filter(Boolean).join(" • ")}</div>
+    </div>`;
+  it.addEventListener("click", () => openVideo(v));
+  return it;
 }
 
 /* Player con/senza pubblicità (default: senza) */
@@ -214,10 +344,19 @@ function parseApiVideo(item) {
     id: item.id.videoId || item.id,
     title: s.title,
     channel: s.channelTitle,
+    channelId: s.channelId,
+    description: s.description,
     views: item.statistics?.viewCount ? Number(item.statistics.viewCount).toLocaleString("it-IT") + " visualizzazioni" : "",
     when: s.publishedAt ? timeAgo(s.publishedAt) : "",
     duration: isoDuration(item.contentDetails?.duration),
+    likes: item.statistics?.likeCount ? Number(item.statistics.likeCount).toLocaleString("it-IT") : "",
   };
+}
+
+function esc(s) {
+  const d = document.createElement("div");
+  d.textContent = s == null ? "" : String(s);
+  return d.innerHTML;
 }
 
 function isoDuration(iso) {
@@ -492,7 +631,9 @@ function route() {
     case "#subscriptions": renderSubscriptionsView(); break;
     case "#history":
       showList("history"); renderChips();
-      const hist = state.history.map(id => DEMO_VIDEOS.find(v => v.id === id)).filter(Boolean);
+      const hist = state.history
+        .map(h => (h.id ? h : Object.assign({ id: h }, DEMO_VIDEOS.find(x => x.id === h) || {})))
+        .filter(x => x.title);
       renderGrid(hist.length ? hist : DEMO_VIDEOS);
       if (!hist.length) toast("Cronologia vuota: guarda qualche video!");
       break;
@@ -543,6 +684,23 @@ function bindEvents() {
       (navigator.clipboard?.writeText(url), toast("Link copiato! 🔗"));
   });
   $("#saveBtn").addEventListener("click", () => toast("Salvato in «Video da vedere più tardi»"));
+  $("#subBtn").addEventListener("click", () => {
+    const b = $("#subBtn");
+    const on = b.classList.toggle("on");
+    b.textContent = on ? "Iscritto ✓" : "Iscriviti";
+    toast(on ? "Iscritto! 🎉" : "Iscrizione rimossa");
+  });
+  $("#descMore").addEventListener("click", () => {
+    const box = $("#descBox");
+    box.classList.toggle("open");
+    $("#descMore").textContent = box.classList.contains("open") ? "Mostra meno" : "… altro";
+  });
+  $("#commentsOrder").addEventListener("change", (e) => {
+    if (state.current) loadComments(state.current.id, e.target.value);
+  });
+  $$(".rel-tab").forEach(b => b.addEventListener("click", () => {
+    if (state.current) renderRelatedTab(b.dataset.tab, state.current);
+  }));
 
   window.addEventListener("hashchange", route);
 }
