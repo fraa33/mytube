@@ -8,7 +8,7 @@
    ===================================================================== */
 const CONFIG = {
   API_KEY: "AIzaSyBJqQtQWJr5nDmeh0Ee5NscSABnXBmsAw8",
-  CLIENT_ID: "",               // es. "1234-abc.apps.googleusercontent.com"
+  CLIENT_ID: "790128769668-ut5qva6gqin19pof4588aa8l2c6f8fo0.apps.googleusercontent.com",
 };
 
 /* ---------- Dati demo (funzionano senza API key) ---------- */
