@@ -428,7 +428,7 @@ async function showChannel(chId) {
   $("#channelHeader").textContent = "📺 " + (ch?.title || "Canale");
   $("#loading").hidden = false;
   try {
-    const data = await apiFetch(`search?type=video&channelId=${chId}&order=date`);
+    const data = await apiFetch(`search?type=video&channelId=${chId}&order=date`, "snippet");
     state.videos = (data.items || []).map(parseApiVideo);
   } catch (e) {
     console.warn("canale:", e);
